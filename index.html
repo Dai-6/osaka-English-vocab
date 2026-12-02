@@ -572,9 +572,25 @@
 
           <hr class="border-slate-100 dark:border-slate-800 my-1" />
 
+          <!-- カテゴリー（品詞）別の個別リセット -->
+          <div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 space-y-2">
+            <div class="text-xs font-extrabold text-slate-700 dark:text-slate-200 whitespace-nowrap">
+              🎯 品詞・カテゴリー別に学習履歴をリセット
+            </div>
+            <div class="flex items-center gap-1.5">
+              <select id="reset-category-select"
+                class="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-extrabold text-slate-700 dark:text-slate-200 focus:outline-none">
+              </select>
+              <button type="button" id="reset-category-btn"
+                class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-95 text-white font-extrabold text-xs whitespace-nowrap shrink-0 transition-all">
+                この範囲をリセット
+              </button>
+            </div>
+          </div>
+
           <button type="button" id="reset-all-data-btn"
             class="w-full py-2.5 px-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 font-bold text-xs whitespace-nowrap">
-            学習履歴（習得・苦手・テスト済記録）を初期化する
+            すべての学習履歴（全品詞・全コース）を初期化する
           </button>
         </div>
 
@@ -2657,7 +2673,8 @@
       sessionMissed: [],
       quizMode: 'cat-all',
       answered: false,
-      confirmResetArmed: false
+      confirmResetArmed: false,
+      confirmCatResetArmed: false
     };
 
     const els = {
@@ -2753,30 +2770,97 @@
       downloadIconPngBtn: document.getElementById('download-icon-png-btn'),
       exportJsonBtn: document.getElementById('export-json-btn'),
       importJsonInput: document.getElementById('import-json-input'),
+      resetCategorySelect: document.getElementById('reset-category-select'),
+      resetCategoryBtn: document.getElementById('reset-category-btn'),
       resetAllDataBtn: document.getElementById('reset-all-data-btn'),
       dataToastMsg: document.getElementById('data-toast-msg')
     };
 
-    function getWordStats(id) {
-      if (!state.statsMap[id]) {
-        state.statsMap[id] = { correctCount: 0, wrongCount: 0, lastStudied: null, isWrong: false };
-      }
-      return state.statsMap[id];
+    /**
+     * 品詞・出題単位ごとの独立した学習統計管理
+     * キー形式: `${wordId}:${scopeKey}` （例: "63:動", "63:名", "63:all"）
+     */
+    function getScopedKey(wordId, scopeKey) {
+      return `${wordId}:${scopeKey}`;
     }
 
-    function isWordUntested(id) {
-      const st = state.statsMap[id];
+    function getScopedStats(wordId, scopeKey) {
+      const key = getScopedKey(wordId, scopeKey);
+      if (!state.statsMap[key]) {
+        state.statsMap[key] = { correctCount: 0, wrongCount: 0, lastStudied: null, isWrong: false };
+      }
+      return state.statsMap[key];
+    }
+
+    function isScopedUntested(wordId, scopeKey) {
+      const st = state.statsMap[getScopedKey(wordId, scopeKey)];
       return !st || ((st.correctCount || 0) === 0 && (st.wrongCount || 0) === 0);
     }
 
-    function isWordMastered(id) {
-      const st = state.statsMap[id];
+    function isScopedMastered(wordId, scopeKey) {
+      const st = state.statsMap[getScopedKey(wordId, scopeKey)];
       return Boolean(st && st.correctCount > 0 && !st.isWrong);
     }
 
-    function isWordWrong(id) {
-      const st = state.statsMap[id];
+    function isScopedWrong(wordId, scopeKey) {
+      const st = state.statsMap[getScopedKey(wordId, scopeKey)];
       return Boolean(st && st.isWrong);
+    }
+
+    // 単語単位の集約判定（単語一覧・統計ランキング用）
+    function getWordAggregateStats(word) {
+      const scopes = [...Object.keys(word.meanings), 'all'];
+      let correctCount = 0;
+      let wrongCount = 0;
+      let isWrong = false;
+      let hasAnyAttempt = false;
+
+      scopes.forEach(sc => {
+        const st = state.statsMap[getScopedKey(word.id, sc)];
+        if (st) {
+          correctCount += (st.correctCount || 0);
+          wrongCount += (st.wrongCount || 0);
+          if (st.isWrong) isWrong = true;
+          if ((st.correctCount || 0) > 0 || (st.wrongCount || 0) > 0) hasAnyAttempt = true;
+        }
+      });
+
+      return {
+        correctCount,
+        wrongCount,
+        isWrong,
+        isUntested: !hasAnyAttempt,
+        isMastered: hasAnyAttempt && correctCount > 0 && !isWrong
+      };
+    }
+
+    function resetSingleWordStats(word) {
+      const scopes = [...Object.keys(word.meanings), 'all'];
+      scopes.forEach(sc => {
+        delete state.statsMap[getScopedKey(word.id, sc)];
+      });
+      delete state.statsMap[String(word.id)];
+      saveToStorage();
+    }
+
+    function resetCategoryStats(catId) {
+      const cat = CATEGORIES.find(c => c.id === catId);
+      if (!cat) return;
+
+      state.words.forEach(word => {
+        if (cat.posList === null) {
+          // 「全品詞ミックス（all）」の履歴のみリセット
+          delete state.statsMap[getScopedKey(word.id, 'all')];
+        } else {
+          // 該当品詞の履歴のみリセット（他の品詞や全品詞ミックスは保持）
+          Object.keys(word.meanings).forEach(p => {
+            if (cat.posList.includes(p)) {
+              delete state.statsMap[getScopedKey(word.id, p)];
+            }
+          });
+        }
+      });
+      saveToStorage();
     }
 
     function getCourseWords() {
@@ -2795,6 +2879,7 @@
             : posKeys.map(p => `【${p}】${word.meanings[p]}`).join(' ／ ');
           items.push({
             word,
+            scopeKey: 'all',
             targetPos: posKeys.join('・'),
             targetJa: combinedJa
           });
@@ -2803,6 +2888,7 @@
           matchedPos.forEach(p => {
             items.push({
               word,
+              scopeKey: p,
               targetPos: p,
               targetJa: word.meanings[p]
             });
@@ -2811,6 +2897,14 @@
       });
 
       return items;
+    }
+
+    function getAllScopedItems(courseWords = getCourseWords()) {
+      const allItems = [];
+      CATEGORIES.forEach(cat => {
+        allItems.push(...getCategoryItems(cat.id, courseWords));
+      });
+      return allItems;
     }
 
     function getPrimaryMeaningText(word) {
@@ -2859,7 +2953,22 @@
         if (rawStats) {
           const parsedStats = JSON.parse(rawStats);
           if (parsedStats && typeof parsedStats === 'object') {
-            state.statsMap = parsedStats;
+            // 旧バージョン（wordId単体キー）のデータがあれば品詞別キーへ自動移行
+            const migrated = {};
+            Object.entries(parsedStats).forEach(([k, val]) => {
+              if (k.includes(':')) {
+                migrated[k] = val;
+              } else {
+                const w = state.words.find(item => String(item.id) === String(k));
+                if (w && val && ((val.correctCount || 0) > 0 || (val.wrongCount || 0) > 0)) {
+                  const firstPos = Object.keys(w.meanings)[0];
+                  if (firstPos) {
+                    migrated[getScopedKey(w.id, firstPos)] = { ...val };
+                  }
+                }
+              }
+            });
+            state.statsMap = migrated;
           }
         }
       } catch (e) {
@@ -3148,24 +3257,24 @@
       updateCourseSelectorUI();
 
       const courseWords = getCourseWords();
-      const untestedCount = courseWords.filter(w => isWordUntested(w.id)).length;
-      const masteredCount = courseWords.filter(w => isWordMastered(w.id)).length;
-      const mistakeWords = courseWords.filter(w => isWordWrong(w.id));
+      const allScoped = getAllScopedItems(courseWords);
+      const untestedCount = allScoped.filter(it => isScopedUntested(it.word.id, it.scopeKey)).length;
+      const masteredCount = allScoped.filter(it => isScopedMastered(it.word.id, it.scopeKey)).length;
+      const mistakeItems = allScoped.filter(it => isScopedWrong(it.word.id, it.scopeKey));
 
       els.totalStatsBadge.textContent = `${courseWords.length}語`;
       els.totalUntestedCount.textContent = untestedCount;
       els.totalMasteredCount.textContent = masteredCount;
-      els.totalMistakeCount.textContent = mistakeWords.length;
-      els.allMistakesBtnCount.textContent = mistakeWords.length;
-      els.startAllMistakesBtn.disabled = mistakeWords.length === 0;
+      els.totalMistakeCount.textContent = mistakeItems.length;
+      els.allMistakesBtnCount.textContent = mistakeItems.length;
+      els.startAllMistakesBtn.disabled = mistakeItems.length === 0;
 
       els.categoryGrid.innerHTML = '';
       CATEGORIES.forEach((cat, idx) => {
         const items = getCategoryItems(cat.id, courseWords);
-        const uniqueWordIds = [...new Set(items.map(it => it.word.id))];
-        const catUntested = uniqueWordIds.filter(id => isWordUntested(id)).length;
-        const catMastered = uniqueWordIds.filter(id => isWordMastered(id)).length;
-        const catMistakes = uniqueWordIds.filter(id => isWordWrong(id)).length;
+        const catUntested = items.filter(it => isScopedUntested(it.word.id, it.scopeKey)).length;
+        const catMastered = items.filter(it => isScopedMastered(it.word.id, it.scopeKey)).length;
+        const catMistakes = items.filter(it => isScopedWrong(it.word.id, it.scopeKey)).length;
         const isSelected = cat.id === state.selectedCategory;
 
         const card = document.createElement('button');
@@ -3181,11 +3290,11 @@
             </span>
             ${catMistakes > 0
               ? `<span class="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-rose-100 dark:bg-rose-950 text-rose-600 dark:text-rose-400 whitespace-nowrap shrink-0">ミス${catMistakes}</span>`
-              : `<span class="text-[10px] font-bold text-slate-400 whitespace-nowrap shrink-0">${catMastered}/${uniqueWordIds.length}</span>`
+              : `<span class="text-[10px] font-bold text-slate-400 whitespace-nowrap shrink-0">${catMastered}/${items.length}</span>`
             }
           </div>
           <div class="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 whitespace-nowrap">
-            <span>対象 ${items.length}語</span>
+            <span>対象 ${items.length}問</span>
             <span class="${catUntested > 0 ? 'text-emerald-600 dark:text-emerald-400 font-extrabold' : 'text-slate-400'}">
               ${catUntested > 0 ? `未テスト ${catUntested}` : '全問テスト済'}
             </span>
@@ -3204,8 +3313,8 @@
       const activeCat = CATEGORIES.find(c => c.id === state.selectedCategory) || CATEGORIES[0];
       const activeCatIndex = CATEGORIES.findIndex(c => c.id === state.selectedCategory);
       const selectedItems = getCategoryItems(activeCat.id, courseWords);
-      const selectedUntestedItems = selectedItems.filter(it => isWordUntested(it.word.id));
-      const selectedMistakeItems = selectedItems.filter(it => isWordWrong(it.word.id));
+      const selectedUntestedItems = selectedItems.filter(it => isScopedUntested(it.word.id, it.scopeKey));
+      const selectedMistakeItems = selectedItems.filter(it => isScopedWrong(it.word.id, it.scopeKey));
 
       els.selectedCatTitle.textContent = `${activeCatIndex + 1}. ${activeCat.label}`;
       els.selectedCatCount.textContent = `対象 ${selectedItems.length}問`;
@@ -3264,9 +3373,10 @@
             const wordPosKeys = Object.keys(word.meanings);
             if (!wordPosKeys.some(p => selectedPosCat.posList.includes(p))) return false;
           }
-          if (state.searchStatusFilter === 'wrong' && !isWordWrong(word.id)) return false;
-          if (state.searchStatusFilter === 'untested' && !isWordUntested(word.id)) return false;
-          if (state.searchStatusFilter === 'mastered' && !isWordMastered(word.id)) return false;
+          const agg = getWordAggregateStats(word);
+          if (state.searchStatusFilter === 'wrong' && !agg.isWrong) return false;
+          if (state.searchStatusFilter === 'untested' && !agg.isUntested) return false;
+          if (state.searchStatusFilter === 'mastered' && !agg.isMastered) return false;
 
           if (!q) return true;
           const allJa = Object.values(word.meanings).join(' ').toLowerCase();
@@ -3296,12 +3406,18 @@
       }
 
       filtered.forEach(word => {
-        const wrong = isWordWrong(word.id);
-        const mastered = isWordMastered(word.id);
-        const untested = isWordUntested(word.id);
+        const agg = getWordAggregateStats(word);
+        const wrong = agg.isWrong;
+        const mastered = agg.isMastered;
+        const untested = agg.isUntested;
         const rankInfo = RANK_META[word.rank] || RANK_META[1];
         const posBadges = Object.keys(word.meanings)
-          .map(p => `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-indigo-100/80 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 whitespace-nowrap">${escapeHtml(p)}</span>`)
+          .map(p => {
+            const posMastered = isScopedMastered(word.id, p);
+            const posWrong = isScopedWrong(word.id, p);
+            const stateDot = posWrong ? '🔥' : (posMastered ? '✓' : '');
+            return `<span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-indigo-100/80 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 whitespace-nowrap">${escapeHtml(p)}${stateDot}</span>`;
+          })
           .join('');
 
         let statusBadge = '';
@@ -3319,9 +3435,17 @@
         const card = document.createElement('div');
         card.className = 'p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-800 space-y-1.5';
 
+        const resetWordButtonHtml = `
+          <button type="button" data-action="reset-word" title="この単語の記録をリセット"
+            class="px-2 py-1 rounded-lg ${!untested
+              ? 'bg-amber-100/90 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+              : 'bg-slate-200/70 dark:bg-slate-700/70 text-slate-400 dark:text-slate-500'} text-[10px] font-extrabold active:scale-90 transition-all whitespace-nowrap shrink-0">
+            ↺
+          </button>`;
+
         card.innerHTML = `
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+          <div class="flex items-center justify-between gap-1.5">
+            <div class="flex items-center gap-1 flex-wrap min-w-0">
               <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded ${rankInfo.badgeClass} whitespace-nowrap shrink-0">
                 ${rankInfo.label}
               </span>
@@ -3331,8 +3455,9 @@
               </span>
             </div>
 
-            <div class="flex items-center gap-1.5 shrink-0">
+            <div class="flex items-center gap-1 shrink-0">
               ${statusBadge}
+              ${resetWordButtonHtml}
               <button type="button" data-action="speak"
                 class="px-2 py-1 rounded-lg bg-blue-100/80 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-xs active:scale-90 transition-all whitespace-nowrap shrink-0" title="発音を聞く">
                 🔊
@@ -3363,6 +3488,18 @@
 
         const speakBtn = card.querySelector('[data-action="speak"]');
         speakBtn.addEventListener('click', () => speakEnglishWord(word.en, 1.0, speakBtn));
+
+        const resetWordBtn = card.querySelector('[data-action="reset-word"]');
+        if (resetWordBtn) {
+          resetWordBtn.addEventListener('click', () => {
+            if (untested) {
+              showDataToast(`「${word.en}」はすでに未テスト状態です`);
+              return;
+            }
+            resetSingleWordStats(word);
+            renderSearchScreen();
+          });
+        }
 
         const toggleExBtn = card.querySelector('[data-action="toggle-example"]');
         if (toggleExBtn && word.exampleJa) {
@@ -3397,13 +3534,13 @@
 
     function renderStatsScreen() {
       const courseWords = getCourseWords();
-      const totalWords = courseWords.length;
-      const masteredWords = courseWords.filter(w => isWordMastered(w.id)).length;
+      const allScoped = getAllScopedItems(courseWords);
+      const totalItems = allScoped.length;
+      const masteredItems = allScoped.filter(it => isScopedMastered(it.word.id, it.scopeKey)).length;
 
       let totalCorrect = 0;
       let totalWrong = 0;
-      state.words.forEach(w => {
-        const st = state.statsMap[w.id];
+      Object.values(state.statsMap).forEach(st => {
         if (st) {
           totalCorrect += (st.correctCount || 0);
           totalWrong += (st.wrongCount || 0);
@@ -3412,27 +3549,26 @@
 
       const totalAttempts = totalCorrect + totalWrong;
       const accuracyRate = totalAttempts > 0 ? Math.round((totalCorrect / totalAttempts) * 100) : '-';
-      const overallMasteryPct = totalWords > 0 ? Math.round((masteredWords / totalWords) * 100) : 0;
+      const overallMasteryPct = totalItems > 0 ? Math.round((masteredItems / totalItems) * 100) : 0;
 
-      els.statTotalWords.textContent = totalWords;
-      els.statMasteredWords.textContent = masteredWords;
+      els.statTotalWords.textContent = courseWords.length;
+      els.statMasteredWords.textContent = masteredItems;
       els.statTotalAttempts.textContent = totalAttempts;
       els.statAccuracyRate.textContent = accuracyRate;
       els.statOverallMasteryPct.textContent = `${overallMasteryPct}% 完了`;
 
       els.statCatBars.innerHTML = '';
-      CATEGORIES.filter(c => c.posList !== null).forEach(cat => {
+      CATEGORIES.forEach(cat => {
         const items = getCategoryItems(cat.id, courseWords);
-        const uniqueIds = [...new Set(items.map(it => it.word.id))];
-        const catMastered = uniqueIds.filter(id => isWordMastered(id)).length;
-        const pct = uniqueIds.length > 0 ? Math.round((catMastered / uniqueIds.length) * 100) : 0;
+        const catMastered = items.filter(it => isScopedMastered(it.word.id, it.scopeKey)).length;
+        const pct = items.length > 0 ? Math.round((catMastered / items.length) * 100) : 0;
 
         const barRow = document.createElement('div');
         barRow.className = 'space-y-0.5';
         barRow.innerHTML = `
           <div class="flex items-center justify-between text-[11px] font-bold gap-2">
             <span class="text-slate-700 dark:text-slate-300 whitespace-nowrap">${cat.label}</span>
-            <span class="text-slate-500 dark:text-slate-400 whitespace-nowrap">${catMastered}/${uniqueIds.length}語 (${pct}%)</span>
+            <span class="text-slate-500 dark:text-slate-400 whitespace-nowrap">${catMastered}/${items.length}問 (${pct}%)</span>
           </div>
           <div class="w-full h-1.5 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
             <div class="h-full bg-emerald-500 rounded-full transition-all duration-300" style="width: ${pct}%;"></div>
@@ -3441,8 +3577,8 @@
         els.statCatBars.appendChild(barRow);
       });
 
-      const worstWords = courseWords
-        .map(w => ({ wordObj: w, st: getWordStats(w.id) }))
+      const worstItems = allScoped
+        .map(it => ({ item: it, st: getScopedStats(it.word.id, it.scopeKey) }))
         .filter(entry => entry.st.wrongCount > 0)
         .sort((a, b) => {
           const diff = b.st.wrongCount - a.st.wrongCount;
@@ -3451,11 +3587,11 @@
         })
         .slice(0, 20);
 
-      els.worstRankingCount.textContent = worstWords.length;
-      els.startWorstRankingBtn.disabled = worstWords.length === 0;
+      els.worstRankingCount.textContent = worstItems.length;
+      els.startWorstRankingBtn.disabled = worstItems.length === 0;
       els.worstRankingList.innerHTML = '';
 
-      if (worstWords.length === 0) {
+      if (worstItems.length === 0) {
         els.worstRankingList.innerHTML = `
           <div class="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-800 text-center text-[11px] text-slate-400 jp-wrap">
             まだ間違えた単語の記録がありません。<br>テストを進めると、ここに苦手ランキングが自動作成されます！
@@ -3464,8 +3600,9 @@
         return;
       }
 
-      worstWords.forEach((entry, index) => {
-        const item = entry.wordObj;
+      worstItems.forEach((entry, index) => {
+        const it = entry.item;
+        const wordObj = it.word;
         const wrongNum = entry.st.wrongCount;
         const rank = index + 1;
         const badgeStyle = rank === 1
@@ -3484,8 +3621,11 @@
               ${rank}
             </span>
             <div class="min-w-0 flex-1">
-              <div class="font-extrabold text-sm text-slate-900 dark:text-white truncate">${escapeHtml(item.en)}</div>
-              <div class="text-xs text-slate-500 dark:text-slate-400 truncate">${escapeHtml(getPrimaryMeaningText(item))}</div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 whitespace-nowrap shrink-0">${escapeHtml(it.targetPos)}</span>
+                <span class="font-extrabold text-sm text-slate-900 dark:text-white truncate">${escapeHtml(wordObj.en)}</span>
+              </div>
+              <div class="text-xs text-slate-500 dark:text-slate-400 truncate">${escapeHtml(it.targetJa)}</div>
             </div>
           </div>
 
@@ -3500,7 +3640,7 @@
         `;
 
         const speakBtn = row.querySelector('[data-action="speak"]');
-        speakBtn.addEventListener('click', () => speakEnglishWord(item.en, 1.0, speakBtn));
+        speakBtn.addEventListener('click', () => speakEnglishWord(wordObj.en, 1.0, speakBtn));
         els.worstRankingList.appendChild(row);
       });
     }
@@ -3518,7 +3658,7 @@
         els.quizModeBadge.textContent = `${activeCat.label} 全問`;
       } else if (mode === 'cat-untested') {
         const untested = catItems
-          .filter(it => isWordUntested(it.word.id))
+          .filter(it => isScopedUntested(it.word.id, it.scopeKey))
           .sort((a, b) => a.word.en.localeCompare(b.word.en));
         pool = state.shuffleOrder ? shuffle(untested) : untested;
         els.quizModeBadge.textContent = `🆕 ${activeCat.label} 未テスト`;
@@ -3526,24 +3666,20 @@
         pool = shuffle(catItems).slice(0, 20);
         els.quizModeBadge.textContent = `🎲 ${activeCat.label} ランダム20`;
       } else if (mode === 'cat-mistakes') {
-        const mistakes = catItems.filter(it => isWordWrong(it.word.id));
+        const mistakes = catItems.filter(it => isScopedWrong(it.word.id, it.scopeKey));
         pool = shuffle(mistakes);
         els.quizModeBadge.textContent = `🔥 ${activeCat.label} 苦手復習`;
       } else if (mode === 'all-mistakes') {
-        const allMistakes = getCategoryItems('all', courseWords).filter(it => isWordWrong(it.word.id));
+        const allMistakes = getAllScopedItems(courseWords).filter(it => isScopedWrong(it.word.id, it.scopeKey));
         pool = shuffle(allMistakes);
         els.quizModeBadge.textContent = `🔥 コース内 苦手復習`;
       } else if (mode === 'worst-ranking') {
-        const worstItems = courseWords
-          .map(w => ({ wordObj: w, st: getWordStats(w.id) }))
+        const worstItems = getAllScopedItems(courseWords)
+          .map(it => ({ item: it, st: getScopedStats(it.word.id, it.scopeKey) }))
           .filter(entry => entry.st.wrongCount > 0)
           .sort((a, b) => b.st.wrongCount - a.st.wrongCount)
           .slice(0, 20)
-          .map(entry => ({
-            word: entry.wordObj,
-            targetPos: Object.keys(entry.wordObj.meanings).join('・'),
-            targetJa: getPrimaryMeaningText(entry.wordObj)
-          }));
+          .map(entry => entry.item);
         pool = shuffle(worstItems);
         els.quizModeBadge.textContent = `⚡ ワーストTOP20特訓`;
       } else if (mode === 'session-retry' && customList) {
@@ -3570,7 +3706,7 @@
       const currentItem = state.quizQueue[state.currentIndex];
       const currentWord = currentItem.word;
       const total = state.quizQueue.length;
-      const st = getWordStats(currentWord.id);
+      const st = getScopedStats(currentWord.id, currentItem.scopeKey);
       const rankInfo = RANK_META[currentWord.rank] || RANK_META[1];
       const isJa2En = state.quizDirection === 'ja2en';
 
@@ -3681,7 +3817,7 @@
 
       const currentItem = state.quizQueue[state.currentIndex];
       const currentWord = currentItem.word;
-      const st = getWordStats(currentWord.id);
+      const st = getScopedStats(currentWord.id, currentItem.scopeKey);
       const wasWrong = st.isWrong;
       st.lastStudied = new Date().toISOString();
 
@@ -3975,13 +4111,48 @@
 
     els.openDataModalBtn.addEventListener('click', () => {
       state.confirmResetArmed = false;
-      els.resetAllDataBtn.textContent = '学習履歴（習得・苦手・テスト済記録）を初期化する';
+      state.confirmCatResetArmed = false;
+      els.resetAllDataBtn.textContent = 'すべての学習履歴（全品詞・全コース）を初期化する';
+      els.resetCategoryBtn.textContent = 'この範囲をリセット';
+
+      els.resetCategorySelect.innerHTML = '';
+      CATEGORIES.forEach((cat, idx) => {
+        const opt = document.createElement('option');
+        opt.value = cat.id;
+        opt.textContent = `${idx + 1}. ${cat.label}`;
+        if (cat.id === state.selectedCategory) opt.selected = true;
+        els.resetCategorySelect.appendChild(opt);
+      });
+
       els.dataModal.classList.remove('hidden');
     });
     els.closeDataModalBtn.addEventListener('click', () => els.dataModal.classList.add('hidden'));
     els.downloadIconPngBtn.addEventListener('click', downloadAppIconPng);
     els.exportJsonBtn.addEventListener('click', exportJsonBackup);
     els.importJsonInput.addEventListener('change', e => importJsonBackup(e.target.files[0]));
+
+    els.resetCategorySelect.addEventListener('change', () => {
+      state.confirmCatResetArmed = false;
+      els.resetCategoryBtn.textContent = 'この範囲をリセット';
+    });
+
+    els.resetCategoryBtn.addEventListener('click', () => {
+      const catId = els.resetCategorySelect.value;
+      const cat = CATEGORIES.find(c => c.id === catId);
+      if (!cat) return;
+
+      if (!state.confirmCatResetArmed) {
+        state.confirmCatResetArmed = true;
+        els.resetCategoryBtn.textContent = '⚠️ 本当に実行？';
+        return;
+      }
+
+      resetCategoryStats(catId);
+      state.confirmCatResetArmed = false;
+      els.resetCategoryBtn.textContent = 'この範囲をリセット';
+      switchView(state.activeTab);
+      showDataToast(`「${cat.label}」の学習履歴を未テストに戻しました`);
+    });
 
     els.resetAllDataBtn.addEventListener('click', () => {
       if (!state.confirmResetArmed) {
@@ -3991,10 +4162,10 @@
       }
       state.statsMap = {};
       state.confirmResetArmed = false;
-      els.resetAllDataBtn.textContent = '学習履歴（習得・苦手・テスト済記録）を初期化する';
+      els.resetAllDataBtn.textContent = 'すべての学習履歴（全品詞・全コース）を初期化する';
       saveToStorage();
       switchView(state.activeTab);
-      showDataToast('学習履歴を初期状態にリセットしました');
+      showDataToast('すべての学習履歴を初期状態にリセットしました');
     });
 
     initAppIcons();
