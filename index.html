@@ -4193,6 +4193,7 @@ btn.addEventListener('click', () => {
 state.selectedMaxRank = Number(btn.dataset.rank);
 saveToStorage();
 els.courseMenu.classList.add('hidden');
+updateCourseSelectorUI();
 if (state.activeTab === 'home') renderHome(); else switchView(state.activeTab);
 });
 });
