@@ -926,6 +926,9 @@
       background-color: color-mix(in oklab, var(--color-slate-950) 70%, transparent);
     }
   }
+  .bg-transparent {
+    background-color: transparent;
+  }
   .bg-white {
     background-color: var(--color-white);
   }
@@ -2849,10 +2852,14 @@ class="px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-700 hover:bg-slate-100 da
 class="w-full px-3.5 py-3 rounded-xl border-2 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-lg font-extrabold tracking-wide text-center outline-none focus:border-blue-500"
 placeholder="英語でつづりを入力" />
 <div id="spell-result" class="hidden text-center text-sm font-extrabold leading-relaxed"></div>
-<div id="spell-actions" class="grid grid-cols-3 gap-1.5">
+<div id="spell-actions" class="grid grid-cols-4 gap-1.5">
 <button type="button" id="spell-hint-btn"
 class="py-2.5 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-extrabold text-sm active:scale-95 transition-all disabled:opacity-40 whitespace-nowrap">
 💡 ヒント
+</button>
+<button type="button" id="spell-skip-btn"
+class="py-2.5 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 font-extrabold text-sm active:scale-95 transition-all disabled:opacity-40 whitespace-nowrap">
+わからない
 </button>
 <button type="button" id="spell-submit-btn"
 class="col-span-2 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm active:scale-95 transition-all disabled:opacity-40 whitespace-nowrap">
@@ -2974,7 +2981,7 @@ class="py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-
 ✕
 </button>
 </div>
-<p id="app-version" class="text-[10px] font-bold text-slate-400 text-right -mt-1">バージョン 2026.12.05-d</p>
+<p id="app-version" class="text-[10px] font-bold text-slate-400 text-right -mt-1">バージョン 2026.12.05-e</p>
 <div class="space-y-2 pb-safe">
 <button type="button" id="export-json-btn"
 class="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-2 whitespace-nowrap">
@@ -6339,7 +6346,8 @@ els.quizProgressText.textContent = `${state.currentIndex + 1} / ${total}`;
 els.quizProgressBar.style.width = `${Math.max(5, (state.currentIndex / total) * 100)}%`;
 els.feedbackBox.classList.add('hidden');
 els.nextBtn.classList.add('hidden');
-els.skipBtn.classList.remove('hidden');
+els.skipBtn.classList.add('hidden');
+state.shownAt = Date.now();
 els.questionCard.classList.remove('animate-shake');
 els.questionRankBadge.textContent = rankInfo.label;
 els.questionRankBadge.className = `text-[10px] font-extrabold px-2 py-0.5 rounded-md ${rankInfo.badgeClass} whitespace-nowrap`;
@@ -6454,10 +6462,22 @@ ${['A', 'B', 'C', 'D'][idx]}
 </span>
 <span class="flex-1 leading-snug ${choice.isEnglish ? 'font-extrabold tracking-tight' : 'jp-wrap'}">${escapeHtml(choice.text)}</span>
 `;
-btn.addEventListener('click', () => handleAnswer(btn, choice.isCorrect));
+btn.addEventListener('click', () => { if (tooSoon()) return; handleAnswer(btn, choice.isCorrect); });
 els.optionsContainer.appendChild(btn);
 });
+const skipOpt = document.createElement('button');
+skipOpt.type = 'button';
+skipOpt.dataset.correct = '0';
+skipOpt.className = 'option-btn w-full py-2 px-3.5 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-transparent active:scale-[0.98] text-left font-bold text-sm text-slate-500 dark:text-slate-400 transition-all flex items-center gap-2.5';
+skipOpt.innerHTML = `
+<span class="w-6 h-6 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300 text-xs font-extrabold flex items-center justify-center shrink-0">E</span>
+<span class="flex-1 leading-snug jp-wrap">わからない <span class="text-[11px] font-bold">（苦手リストに入れる）</span></span>
+`;
+skipOpt.addEventListener('click', () => { if (tooSoon()) return; handleAnswer(null, false); });
+els.optionsContainer.appendChild(skipOpt);
 }
+// 「次の問題へ」を続けて押したとき、次の問題の選択肢をすぐ押してしまわないように、表示してから少しのあいだは反応しない
+function tooSoon() { return Date.now() - (state.shownAt || 0) < 400; }
 function handleAnswer(selectedBtn, isCorrect, spellSubmitted = false) {
 if (state.answered) return;
 state.answered = true;
@@ -6808,6 +6828,7 @@ renderHome();
 }
 });
 els.skipBtn.addEventListener('click', () => handleAnswer(null, false));
+document.getElementById('spell-skip-btn').addEventListener('click', () => { if (tooSoon()) return; handleAnswer(null, false); });
 els.nextBtn.addEventListener('click', goNext);
 els.quitQuizBtn.addEventListener('click', () => {
 if ('speechSynthesis' in window) window.speechSynthesis.cancel();
