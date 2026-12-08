@@ -2981,7 +2981,7 @@ class="py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-
 ✕
 </button>
 </div>
-<p id="app-version" class="text-[10px] font-bold text-slate-400 text-right -mt-1">バージョン 2026.12.05-s</p>
+<p id="app-version" class="text-[10px] font-bold text-slate-400 text-right -mt-1">バージョン 2026.12.08-b</p>
 <div class="space-y-2 pb-safe">
 <button type="button" id="export-json-btn"
 class="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-2 whitespace-nowrap">
@@ -5410,9 +5410,9 @@ const groups = [
 [5, 10, 20].map(t => mk(`熟語で${t}問正解`, 'p', t)),
 [30, 50, 100].map(t => mk(`今日${t}問正解`, 'c', t)),
 [3, 5, 10].map(t => mk(`苦手単語を${t}語克服`, 'f', t, wrongCount + v('f') >= t)),
-[1, 2].map(t => mk(`10問以上のテストで全問正解を${t}回`, 'pf', t)),
+[1, 2].map(t => mk(`ランダム20問テストで全問正解を${t}回`, 'pf', t)),
 [10, 20, 30].map(t => mk(`${t}問連続正解`, 'km', t)),
-[2, 3, 5].map(t => mk(`10問以上のテストを${t}回やる`, 't', t))
+[2, 3, 5].map(t => mk(`1回のテストで10問以上解くのを${t}回`, 't', t))
 ].map(g => g.filter(m => m.ok !== false)).filter(g => g.length);
 let seed = missionSeed(dateStr);
 const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed / 4294967296; };
@@ -5448,6 +5448,12 @@ if (isCorrect && isPhrase) d.p = (d.p || 0) + 1;
 if (isCorrect && wasWrong) d.f = (d.f || 0) + 1;
 d.k = isCorrect ? (d.k || 0) + 1 : 0;
 d.km = Math.max(d.km || 0, d.k);
+// 1回のテストの中で数える（全問テストなど長いテストでも、10問解いた時点でカウント）
+if (state.qAns !== undefined) {
+state.qAns++;
+state.qRun = isCorrect ? state.qRun + 1 : 0;
+if (!state.qT && state.qAns >= 10) { state.qT = true; d.t = (d.t || 0) + 1; }
+}
 checkDailyRewards(d);
 if (window.petOnAnswer) petOnAnswer({ isCorrect });
 updateStreakChip();
@@ -6330,6 +6336,7 @@ els.quizModeBadge.textContent += dirTag;
 state.quizQueue = pool;
 state.currentIndex = 0;
 state.score = 0;
+state.qAns = 0; state.qRun = 0; state.qT = false;
 state.sessionMissed = [];
 switchView('quiz');
 renderQuestion();
@@ -6597,7 +6604,7 @@ renderResult();
 }
 }
 function renderResult() {
-try { const d = getDayLog(); if (state.quizQueue.length >= 10) d.t = (d.t || 0) + 1; if (state.quizQueue.length >= 10 && state.score === state.quizQueue.length) d.pf = (d.pf || 0) + 1; checkDailyRewards(d); if (window.petOnAnswer) petOnAnswer({ isCorrect: false }); saveToStorage(); } catch (e) {}
+try { const d = getDayLog(); if (state.quizMode === 'cat-20' && state.quizQueue.length >= 20 && state.score === state.quizQueue.length) d.pf = (d.pf || 0) + 1; checkDailyRewards(d); if (window.petOnAnswer) petOnAnswer({ isCorrect: false }); saveToStorage(); } catch (e) {}
 switchView('result');
 setTimeout(flushPendingRewards, 400);
 const total = state.quizQueue.length;
@@ -6951,10 +6958,26 @@ const CH={
 };
 // ジュクチョウのセリフ（仮）
 const JUK_LINES=['よう がんばったな','つぎも その調子や','単語は 毎日の 積み重ねやで','わからんかったら 聞きにおいで','入試まで いっしょに がんばろう'];
-// ===== おしゃべり（ジュニアから話す。ベビーは表情だけ）=====
+// ===== おしゃべり（ベビーは しゃべりはじめの 1〜2語だけ。ジュニアから文で話す）=====
 // 段階ごとの共通セリフ。all＝いつでも、ほかは状況に合わせたセリフ。{d}＝連続日数
 // ※進化ルートのヒント（休むと○○になる など）は書かない
 const TALK={
+'ベビー':{
+ all:['あそぼ！','たんご！','いっしょ！','がんば！','えへへ','すき！','もっと！','きゃっきゃ','せいかい？','なでなで','うー？','わーい！'],
+ morning:['おはよ！','あさ！'],
+ day:['あっ！ きた！','やっほ！'],
+ evening:['ばんわ！','よる…'],
+ notyet:['べんきょ？','たんご する？'],
+ late:['ねんね まえ？','たんご ちょっと'],
+ going:['がんば！ がんば！','いいね！'],
+ stamp:['すたんぷ！','やったー！'],
+ gold:['きんきら！','すごーい！'],
+ many:['いっぱい！','すごい！'],
+ streak:['まいにち！','{d}にち！'],
+ back:['あっ！ あいたかった！','おかえり！'],
+ hungry:['おなか…','まんま！','ごはん…'],
+ love:['だいすき！','ぎゅー！'],
+ full:['むずむず…','ぽかぽか！']},
 'ジュニア':{
  all:['きょうも いっしょに がんばろう！','正解すると すごく うれしい！','単語、ひとつずつ ふやしていこう','ちょっとずつ 強くなってる 気がする！','まちがえても だいじょうぶだよ','きみが 勉強すると 力が わいてくる！','つぎは どの単語に する？','つつかれると くすぐったい！','もっと 単語 おしえて！','いっしょに いると たのしいね','がんばってる きみ、かっこいい！','1問ずつで いいんだよ','きょうは どんな単語が 出るかな？','テスト、いっしょに やってみよう！','きみの おかげで 毎日 たのしい！'],
  morning:['おはよう！ きょうも よろしくね','朝の 単語は よく おぼえられるよ！'],
