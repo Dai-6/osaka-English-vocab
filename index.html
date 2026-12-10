@@ -2895,7 +2895,7 @@ class="hidden w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white fo
 <p id="result-percentage" class="text-xs font-extrabold text-blue-600 dark:text-blue-400 whitespace-nowrap">
 正答率 80%
 </p>
-<p id="pet-result-line" class="mt-1 text-[11px] font-extrabold text-orange-600 dark:text-orange-300 jp-wrap"></p>
+<p id="pet-result-line" class="mt-1 text-[11px] font-extrabold text-orange-600 dark:text-orange-300 jp-wrap" style="white-space:pre-line;line-height:1.5"></p>
 </div>
 <div id="missed-section" class="space-y-1.5">
 <div class="flex items-center justify-between gap-2">
@@ -2985,7 +2985,7 @@ class="py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-
 ✕
 </button>
 </div>
-<p id="app-version" class="text-[10px] font-bold text-slate-400 text-right -mt-1">バージョン 2026.12.10-e</p>
+<p id="app-version" class="text-[10px] font-bold text-slate-400 text-right -mt-1">バージョン 2026.12.10-f</p>
 <div class="space-y-2 pb-safe">
 <button type="button" id="export-json-btn"
 class="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-2 whitespace-nowrap">
@@ -7256,8 +7256,8 @@ function daysLeft(){return Math.max(0,(MIN_DAYS[cur().st]||0)-stageDay());}
 function checkJuk(){if(P.juk){if(!P.seen.includes(101))P.seen.push(101);return;}try{const items=getAllScopedItems(state.words);if(items.length&&items.every(it=>isScopedMastered(it.word.id,it.scopeKey))){P.juk=true;if(!P.seen.includes(101))P.seen.push(101);}}catch(e){}}
 window.petResultLine=function(){const r=petResultLine0();return (window.__revBonus||'')+r;};
 function petResultLine0(){
- tick();let bonus='';window.__revBonus='';if(P.revMsg){P.revMsg=0;save();window.__revBonus='📅 今日の復習クリア！ コイン+10　';}
- if(P.bonusMsg&&P.bonusMsg.length){window.__revBonus+='🎉 '+bonusText(P.bonusMsg)+'　';P.bonusMsg=[];save();}const c=cur();const left=Math.max(0,need()-P.evo);
+ tick();let bonus='';window.__revBonus='';if(P.revMsg){P.revMsg=0;save();window.__revBonus='📅 今日の復習クリア！ コイン+10\n';}
+ if(P.bonusMsg&&P.bonusMsg.length){window.__revBonus+=(P.bonusMsg.length<=2?P.bonusMsg.map(m=>'🎉 '+m).join('\n'):'🎉 '+bonusText(P.bonusMsg))+'\n';P.bonusMsg=[];save();}const c=cur();const left=Math.max(0,need()-P.evo);
  if(P.pendingEvo)return `✨ ${dispName()}の ようすが…！ マイページを見てね`;
  if(P.juk&&!P.jukShown)return '⚡ なにかが おこりそうだ… マイページを見てね';
  if(!c.next&&(c.st=='レジェンド'||P.no==101))return `👑 ${dispName()}： さいきょうの すがただ！`;
